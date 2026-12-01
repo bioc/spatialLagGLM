@@ -1,22 +1,24 @@
 Package: spatialLagGLM
 Title: Spatial Lag Regression for Spatial Transcriptomics
-Version: 0.99.5
+Version: 0.99.6
 Authors@R: 
     person("Sahal", "Paladan", email = "sahalpaladan@gmail.com",
         role = c("aut", "cre"),
         comment = c(ORCID = "0009-0005-0120-128X"))
-Description: Tests each gene in spatial transcriptomics data for association
-    between a spot's expression and the expression of its neighbours. For every
-    gene, a quasi-Poisson generalized linear model is fitted with a
+Description: Ranks genes in spatial transcriptomics data by the association
+    between a spot's expression and the expression of its neighbours. For
+    every gene, a quasi-Poisson generalized linear model is fitted with a
     library-size offset, user-defined design terms from the colData, and the
-    spatial lag of the gene's own normalised counts as an additional covariate.
-    The lag is a row-normalised, inverse-distance weighted mean over spots
-    within a given radius, computed separately for each sample. The
-    coefficient, p-value and adjusted p-value of the lag are stored in the
-    rowData of the input SpatialExperiment. Weights are computed in C++ with
-    RcppArmadillo, and genes are fitted in parallel with BiocParallel. The
-    p-values are intended for exploratory use. Plotting functions and a Shiny
-    explorer are included.
+    spatial lag of the gene's own normalised counts as an additional
+    covariate. The lag is a row-normalised, inverse-distance weighted mean
+    over spots within a given radius, computed separately for each sample.
+    The coefficient and test statistic of the lag, and the rank of the
+    statistic across genes, are stored in the rowData of the input
+    SpatialExperiment. No p-values are reported, because the null
+    distribution of the statistic is not calibrated; the statistic is
+    intended for ranking genes. Weights are computed in C++ with
+    RcppArmadillo, and genes are fitted in parallel with BiocParallel.
+    Plotting functions and a Shiny explorer are included.
 License: MIT + file LICENSE
 Encoding: UTF-8
 biocViews: GeneExpression, Normalization, Regression, RNASeq,

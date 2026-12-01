@@ -8,7 +8,7 @@ plotSpatialLag(
   se,
   gene_id,
   metric = c("expression", "spatial_lag"),
-  assay.type = "counts"
+  assay.type = NULL
 )
 }
 \arguments{
@@ -20,7 +20,9 @@ plotSpatialLag(
 \item{metric}{\code{"expression"} for the raw counts, or
 \code{"spatial_lag"} for the spatial lag.}
 
-\item{assay.type}{A string naming the assay with raw counts.}
+\item{assay.type}{A string naming the assay with raw counts. The default,
+\code{NULL}, uses the assay stored by \code{\link{spatialLagGLM}}, or
+\code{"counts"} if the object has not been analysed.}
 }
 \value{
 A ggplot2 object.

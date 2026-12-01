@@ -2,7 +2,7 @@
 ## Quiets R CMD check about non-standard evaluation in ggplot2 aesthetics.
 utils::globalVariables(c(
     "X", "Y", "Value", "sample_id",
-    "spatial_effect_size", "adjusted_p_value", "Significance"
+    "spatial_effect_size", "AbsStatistic", "Gene"
 ))
 
 .checkSpatialExperiment <- function(se) {

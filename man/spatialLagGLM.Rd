@@ -34,15 +34,15 @@ genes.}
 \item{BPPARAM}{A \code{\link[BiocParallel]{BiocParallelParam}} object.}
 }
 \value{
-\code{se} with \code{spatial_effect_size}, \code{p_value} and
-    \code{adjusted_p_value} added to \code{rowData}.
+\code{se} with \code{spatial_effect_size}, \code{spatial_statistic}
+    and \code{spatial_rank} added to \code{rowData}.
 }
 \description{
 For every gene, fits a quasi-Poisson regression with a library-size offset,
 the terms of \code{design}, and the spatial lag of the gene's own
 size-factor-normalised counts as an extra covariate. The coefficient of the
-spatial lag, its p-value and its Benjamini-Hochberg adjusted p-value are
-stored in \code{rowData(se)}.
+spatial lag, its test statistic and the rank of that statistic across genes
+are stored in \code{rowData(se)}. No p-values are reported.
 }
 \details{
 For spot \eqn{i} and a given gene, the model is
@@ -53,22 +53,35 @@ mean), \eqn{X_i} the row of the design matrix, and
 \eqn{w_{ij}} are inverse distances between spots within \code{radius},
 row-normalised, and are computed separately for each \code{sample_id}.
 
-The null hypothesis tested is \eqn{\gamma = 0}: given the offset and the
-design terms, a spot's expression is not associated with the weighted mean
-of its neighbours' normalised expression.
+The question asked is whether \eqn{\gamma = 0}: given the offset and the
+design terms, is a spot's expression associated with the weighted mean of
+its neighbours' normalised expression?
 
-Because the lag is built from the same gene's counts, this is not a
-spatial autoregressive model, and the quasi-Poisson p-values have not been
-shown to be calibrated for this test. Treat them as exploratory and, where
-it matters, check them against a permutation of the spot coordinates.
+\strong{Why no p-values.} Because the lag is built from the same gene's
+counts, each pair of neighbouring spots enters the regression twice, once
+as the response and once inside a covariate. The usual quasi-Poisson
+standard error ignores this. Under no spatial structure, the variance of
+the statistic is larger than the model assumes by a factor of about
+\eqn{1 + \sum_{i \neq j} w_{ij} w_{ji} / \sum_{ij} w_{ij}^2}, which is close
+to 2 for symmetric weights. Nominal p-values are therefore far too small
+(about 18\% of null genes fall below 0.05 in simulation). This factor
+depends on the weights, not on the gene, so it does not change how genes
+rank against each other. The statistic is therefore meant for
+ranking genes, not for testing against a significance threshold. For
+calibrated inference, compare the statistic with a permutation null (see
+the vignette).
+
+This is not a spatial autoregressive model.
 
 Genes whose fit fails or does not converge get \code{NA} results, and a
 warning reports how many.
 
 The results are stored in \code{rowData(se)} as \code{spatial_effect_size}
-(\eqn{\hat\gamma}), \code{p_value} and \code{adjusted_p_value}. The
-radius, assay and size factors used are stored in
-\code{metadata(se)$spatialLagGLM}.
+(\eqn{\hat\gamma}, in units of normalised counts, so it depends on the
+expression level of the gene), \code{spatial_statistic} (\eqn{\hat\gamma}
+divided by its quasi-Poisson standard error) and \code{spatial_rank} (rank
+of the absolute statistic, 1 = strongest). The radius, assay and size
+factors used are stored in \code{metadata(se)$spatialLagGLM}.
 }
 \examples{
 se <- makeMockSpatial()

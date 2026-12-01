@@ -36,7 +36,7 @@ runSpatialLagExplorer <- function(se) {
             ),
             shiny::mainPanel(
                 shiny::plotOutput("spatialPlot"),
-                shiny::plotOutput("volcanoPlot")
+                shiny::plotOutput("summaryPlot")
             )
         )
     )
@@ -45,8 +45,8 @@ runSpatialLagExplorer <- function(se) {
         output$spatialPlot <- shiny::renderPlot({
             plotSpatialLag(se, gene_id = input$gene, metric = input$metric)
         })
-        output$volcanoPlot <- shiny::renderPlot({
-            plotLagVolcano(se)
+        output$summaryPlot <- shiny::renderPlot({
+            plotLagSummary(se)
         })
     }
     shiny::runApp(shiny::shinyApp(ui, server))

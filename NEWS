@@ -1,3 +1,16 @@
+CHANGES IN VERSION 0.99.6
+-------------------------
+ o spatialLagGLM() no longer returns p-values. The quasi-Poisson p-value of
+   the lag is anti-conservative (the variance of the statistic is about twice
+   the model-based value), so rowData now holds spatial_effect_size,
+   spatial_statistic and spatial_rank, for ranking genes.
+ o plotLagVolcano() is replaced by plotLagSummary(), which draws no
+   significance categories.
+ o plotSpatialLag() defaults to the assay stored by spatialLagGLM().
+ o Added a numerical test against a direct glm() call; the vignette now
+   explains the missing p-values with a simulation, mentions spdep and
+   Voyager, and documents the O(n^2) memory of the weights.
+
 CHANGES IN VERSION 0.99.5
 -------------------------
  o Version bump to trigger a new build after the staging registry was updated

@@ -1,6 +1,7 @@
 ## Provenance: Gemini (original), Claude (revision). See inst/PROVENANCE.md.
 set.seed(1)
 se <- makeMockSpatial()
+serial <- BiocParallel::SerialParam()
 
 test_that("results are returned in rowData", {
     out <- suppressMessages(spatialLagGLM(se, ~condition, radius = 2.5))
@@ -8,26 +9,59 @@ test_that("results are returned in rowData", {
     expect_equal(dim(out), dim(se))
     rd <- SummarizedExperiment::rowData(out)
     expect_true(all(
-        c("spatial_effect_size", "p_value", "adjusted_p_value") %in%
+        c("spatial_effect_size", "spatial_statistic", "spatial_rank") %in%
             colnames(rd)
     ))
+    ## No p-values are reported: the statistic is not calibrated.
+    expect_false(any(grepl("p_value", colnames(rd))))
     expect_equal(S4Vectors::metadata(out)$spatialLagGLM$radius, 2.5)
-    expect_true(all(rd$adjusted_p_value >= rd$p_value, na.rm = TRUE))
+    expect_setequal(rd$spatial_rank, rank(-abs(rd$spatial_statistic),
+        ties.method = "min"
+    ))
 })
 
 test_that("Gene1 is detected when the design does not explain its pattern", {
     out <- suppressMessages(spatialLagGLM(se, ~1, radius = 2.5))
     rd <- SummarizedExperiment::rowData(out)
-    expect_lt(rd["Gene1", "adjusted_p_value"], 0.001)
+    expect_equal(unname(rd["Gene1", "spatial_rank"]), 1)
+    expect_gt(rd["Gene1", "spatial_statistic"], 10)
     expect_gt(rd["Gene1", "spatial_effect_size"], 0)
-    expect_equal(which.min(rd$p_value), 1L)
+})
+
+test_that("effect size and statistic match a direct glm() call", {
+    out <- suppressMessages(
+        spatialLagGLM(se, ~condition, radius = 2.5, BPPARAM = serial)
+    )
+    counts <- as.matrix(SummarizedExperiment::assay(se, "counts"))
+    sf <- spatialLagGLM:::.sizeFactors(counts)
+    w <- spatialLagGLM:::.buildSpatialWeights(
+        SpatialExperiment::spatialCoords(se),
+        SummarizedExperiment::colData(se)$sample_id, 2.5
+    )
+    dat <- data.frame(
+        y = counts["Gene5", ], condition = se$condition,
+        lag = as.numeric(w %*% (counts["Gene5", ] / sf))
+    )
+    fit <- stats::glm(y ~ condition + lag,
+        family = stats::quasipoisson(), offset = log(sf), data = dat
+    )
+    direct <- summary(fit)$coefficients["lag", ]
+    rd <- SummarizedExperiment::rowData(out)
+    expect_equal(unname(rd["Gene5", "spatial_effect_size"]),
+        direct[["Estimate"]],
+        tolerance = 1e-6
+    )
+    expect_equal(unname(rd["Gene5", "spatial_statistic"]),
+        direct[["t value"]],
+        tolerance = 1e-6
+    )
 })
 
 test_that("multi-sample objects run", {
     out <- suppressMessages(
         spatialLagGLM(makeTwoSampleMock(), ~1, radius = 2.5)
     )
-    expect_false(anyNA(SummarizedExperiment::rowData(out)$p_value))
+    expect_false(anyNA(SummarizedExperiment::rowData(out)$spatial_statistic))
 })
 
 test_that("assay.type selects the assay", {
@@ -37,9 +71,10 @@ test_that("assay.type selects the assay", {
     a <- suppressMessages(spatialLagGLM(se2, ~1, assay.type = "other"))
     b <- suppressMessages(spatialLagGLM(se2, ~1, assay.type = "counts"))
     expect_equal(
-        SummarizedExperiment::rowData(a)$p_value,
-        SummarizedExperiment::rowData(b)$p_value
+        SummarizedExperiment::rowData(a)$spatial_statistic,
+        SummarizedExperiment::rowData(b)$spatial_statistic
     )
+    expect_equal(S4Vectors::metadata(a)$spatialLagGLM$assay.type, "other")
 })
 
 test_that("size.factors can be supplied and are validated", {
@@ -48,8 +83,8 @@ test_that("size.factors can be supplied and are validated", {
     a <- suppressMessages(spatialLagGLM(se, ~1, size.factors = sf))
     b <- suppressMessages(spatialLagGLM(se, ~1))
     expect_equal(
-        SummarizedExperiment::rowData(a)$p_value,
-        SummarizedExperiment::rowData(b)$p_value
+        SummarizedExperiment::rowData(a)$spatial_statistic,
+        SummarizedExperiment::rowData(b)$spatial_statistic
     )
     expect_error(spatialLagGLM(se, ~1, size.factors = sf[-1]), "size.factors")
     expect_error(spatialLagGLM(se, ~1, size.factors = -sf), "size.factors")
@@ -89,5 +124,7 @@ test_that("failed fits are reported", {
         out <- suppressMessages(spatialLagGLM(se_bad, ~1)),
         "gene fits failed"
     )
-    expect_true(is.na(SummarizedExperiment::rowData(out)["Gene2", "p_value"]))
+    rd <- SummarizedExperiment::rowData(out)
+    expect_true(is.na(rd["Gene2", "spatial_statistic"]))
+    expect_true(is.na(rd["Gene2", "spatial_rank"]))
 })

@@ -12,6 +12,24 @@ test_that("plotSpatialLag returns ggplot objects for both metrics", {
     expect_false(isTRUE(all.equal(p1$data$Value, p2$data$Value)))
 })
 
+test_that("plotSpatialLag defaults to the assay stored by the analysis", {
+    se2 <- se
+    SummarizedExperiment::assay(se2, "other") <-
+        SummarizedExperiment::assay(se2, "counts") + 1L
+    res <- suppressMessages(spatialLagGLM(se2, ~1, assay.type = "other"))
+    p <- plotSpatialLag(res, "Gene1", "spatial_lag")
+    info <- S4Vectors::metadata(res)$spatialLagGLM
+    other <- as.matrix(SummarizedExperiment::assay(res, "other"))
+    w <- spatialLagGLM:::.buildSpatialWeights(
+        SpatialExperiment::spatialCoords(res),
+        SummarizedExperiment::colData(res)$sample_id, info$radius
+    )
+    expected <- as.numeric(w %*% (other["Gene1", ] / info$size.factors))
+    expect_equal(unname(p$data$Value), expected)
+    p_expr <- plotSpatialLag(res, "Gene1", "expression")
+    expect_equal(unname(p_expr$data$Value), unname(other["Gene1", ]))
+})
+
 test_that("plotSpatialLag facets by sample", {
     two <- suppressMessages(
         spatialLagGLM(makeTwoSampleMock(), ~1, radius = 2.5)
@@ -31,12 +49,15 @@ test_that("plotSpatialLag validates its input", {
     )
 })
 
-test_that("plotLagVolcano returns a ggplot and validates its input", {
-    expect_s3_class(plotLagVolcano(analyzed), "ggplot")
-    expect_error(plotLagVolcano(1), "SpatialExperiment")
-    expect_error(plotLagVolcano(se), "Run spatialLagGLM")
-    expect_error(plotLagVolcano(analyzed, alpha = 2), "alpha")
-    expect_error(plotLagVolcano(analyzed, effect_cutoff = -1), "effect_cutoff")
+test_that("plotLagSummary returns a ggplot and validates its input", {
+    p <- plotLagSummary(analyzed)
+    expect_s3_class(p, "ggplot")
+    expect_s3_class(plotLagSummary(analyzed, top = 0), "ggplot")
+    expect_error(plotLagSummary(1), "SpatialExperiment")
+    expect_error(plotLagSummary(se), "Run spatialLagGLM")
+    expect_error(plotLagSummary(analyzed, top = -1), "top")
+    expect_error(plotLagSummary(analyzed, top = 1.5), "top")
+    expect_error(plotLagSummary(analyzed, top = c(1, 2)), "top")
 })
 
 test_that("runSpatialLagExplorer validates its input", {

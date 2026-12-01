@@ -9,7 +9,8 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-<!-- Provenance: first version generated with Google Gemini; revised with Claude (Anthropic). See inst/PROVENANCE.md. -->
+<!-- Provenance: Gemini (original), Claude (revision).
+See inst/PROVENANCE.md. -->
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
@@ -23,32 +24,32 @@ associated with the expression at the spots around it, in spatial
 transcriptomics data stored in a `SpatialExperiment`. For each gene it fits a
 quasi-Poisson regression with a library-size offset, optional design terms
 from `colData`, and the *spatial lag* of the gene's own normalised counts as
-an extra covariate. The lag coefficient, its p-value and its adjusted p-value
-are written to `rowData()` of the input object.
+an extra covariate. The lag coefficient, its statistic and the rank of that
+statistic across genes are written to `rowData()` of the input object.
+
+**The package reports no p-values.** The statistic is meant for ranking
+genes, not for testing against a significance threshold. The reason, with
+evidence, is in [Why there are no p-values].
 
 ## Relation to existing packages
 
 Several methods already find spatially variable genes (SVGs). SPARK-X
-[Zhu et al. 2021], nnSVG [Weber et al. 2023] and SpatialDE
-[Svensson et al. 2018] test whether
-a gene's expression has spatial covariance structure, using kernel or Gaussian
-process models, and they target any spatial pattern. Moran's I is the
-classical autocorrelation statistic.
+[Zhu et al. 2021](#references), nnSVG [Weber et al. 2023](#references) and
+SpatialDE [Svensson et al. 2018](#references) test whether a gene's
+expression has spatial covariance structure, using kernel or Gaussian process
+models, and they target any spatial pattern, with calibrated tests.
 
-`spatialLagGLM` is a simpler regression-style alternative. What it offers is:
-
-* results stored in the `SpatialExperiment` you pass in;
-* a `design` formula, so that the lag is tested while adjusting for
-  `colData` variables such as a cluster or condition;
-* neighbours defined within each sample separately, so multi-sample objects
-  are handled directly.
-
-What it does not offer is the statistical track record of the methods above.
-The p-values come from a quasi-Poisson fit that has not been shown to be
-calibrated for this test (see [Checking calibration] and [Limitations]). If
-you need a well-established SVG test, use one of the packages above; use
-`spatialLagGLM` for exploratory screening and for design-adjusted lag
-estimates, and confirm hits independently.
+The closest relatives of this package are tools that build a neighbour graph
+and compute spatial lags or Moran's I: `spdep` (CRAN) and, in Bioconductor,
+`Voyager` with `SpatialFeatureExperiment`. They compute the lag and the
+autocorrelation statistic of each gene, with tests designed for that purpose.
+`spatialLagGLM` differs in that the lag enters a count regression as a
+covariate, next to a library-size offset and any `colData` variables, so the
+spatial association is estimated *given* those terms, and the results are
+stored in the `SpatialExperiment` you pass in. It does not provide calibrated
+tests, so if you need hypothesis tests for spatially variable genes use the
+packages above. Use `spatialLagGLM` to rank genes and to obtain design-adjusted
+lag estimates, and confirm hits independently.
 
 # Installation
 
@@ -73,10 +74,11 @@ between spots $i$ and $j$ if they are within `radius` of each other (and in
 the same sample), zero otherwise, with each row scaled to sum to one. A spot
 with no neighbours has $l_i = 0$.
 
-The **null hypothesis** is $\gamma = 0$: given the offset and the design
-terms, the expression at a spot is not associated with the weighted mean of
-the normalised expression of its neighbours. The **effect size** reported is
-$\hat\gamma$.
+The question asked is whether $\gamma = 0$: given the offset and the design
+terms, is the expression at a spot associated with the weighted mean of the
+normalised expression of its neighbours? The **effect size** reported is
+$\hat\gamma$ and the **statistic** is $\hat\gamma$ divided by its
+quasi-Poisson standard error.
 
 Because $l_i$ is built from the same gene's counts, this is **not** a spatial
 autoregressive (SAR) model.
@@ -113,14 +115,14 @@ head(SummarizedExperiment::rowData(res), 3)
 
 `design`
 : A formula using `colData` variables, e.g. `~ condition`. Use `~ 1` for no
-  adjustment. With `~ condition`, the lag is tested after allowing a
+  adjustment. With `~ condition`, the lag is estimated after allowing a
   different mean in each condition, so a pattern that is fully explained by
   `condition` is *not* reported. Compare:
 
 ```{r run-intercept}
 res0 <- spatialLagGLM(se, design = ~1, radius = 2.5)
 rd <- SummarizedExperiment::rowData
-cols <- c("spatial_effect_size", "p_value")
+cols <- c("spatial_effect_size", "spatial_statistic", "spatial_rank")
 out <- rbind(
     as.data.frame(rd(res)["Gene1", cols]),
     as.data.frame(rd(res0)["Gene1", cols])
@@ -158,29 +160,28 @@ The input object is returned with three new columns in `rowData()`:
 `spatial_effect_size`
 : $\hat\gamma$, the change in the log expected count per unit increase in the
   neighbours' weighted mean normalised count. Positive means a spot tends to
-  be high where its neighbours are high.
+  be high where its neighbours are high. It is in units of normalised
+  counts, so it depends on how highly a gene is expressed and is not
+  comparable across genes.
 
-`p_value`
-: The quasi-Poisson t-test p-value for $\gamma = 0$.
+`spatial_statistic`
+: $\hat\gamma$ divided by its quasi-Poisson standard error. Larger absolute
+  values mean stronger evidence of spatial association *relative to other
+  genes*. The values are not calibrated, so no threshold such as 1.96 applies
+  (see below).
 
-`adjusted_p_value`
-: Benjamini-Hochberg adjustment of `p_value` across genes.
+`spatial_rank`
+: The rank of the absolute statistic across genes; 1 is the strongest.
 
 `NA` is returned for genes whose fit failed or did not converge, and a warning
 reports how many. The radius, assay and size factors used are kept in
 `S4Vectors::metadata(res)$spatialLagGLM`.
 
-Two points on interpretation. First, the effect size is in units of
-normalised counts, so it depends on how highly a gene is expressed: a
-highly expressed gene has a smaller $\hat\gamma$ for the same relative
-pattern. Compare genes by p-value, not by effect size, and treat the effect
-size cutoff in the volcano plot as a display choice. Second, the p-values are
-exploratory (see below).
-
 # Plots
 
 `plotSpatialLag()` draws a gene on the tissue coordinates, either as raw
-counts or as its spatial lag (the covariate used in the model).
+counts or as its spatial lag (the covariate used in the model). It uses the
+assay stored by `spatialLagGLM()` unless you pass `assay.type`.
 
 ```{r plot-expression, fig.height = 4, fig.width = 5}
 plotSpatialLag(res0, "Gene1", metric = "expression")
@@ -190,14 +191,79 @@ plotSpatialLag(res0, "Gene1", metric = "expression")
 plotSpatialLag(res0, "Gene1", metric = "spatial_lag")
 ```
 
-`plotLagVolcano()` shows effect size against adjusted p-value for all genes.
+`plotLagSummary()` plots the effect size against the absolute statistic for
+all genes and labels the top-ranked ones. It draws no significance categories.
 
-```{r volcano, fig.height = 4, fig.width = 5}
-plotLagVolcano(res0)
+```{r summary-plot, fig.height = 4, fig.width = 5}
+plotLagSummary(res0, top = 5)
 ```
 
 An interactive explorer combining both is available with
 `runSpatialLagExplorer(res0)` (requires the `shiny` package).
+
+# Why there are no p-values
+
+A quasi-Poisson fit would give a p-value for $\gamma$ at no extra cost, but
+that p-value is not valid here. The lag $l_i$ is made of the counts of the
+neighbours of spot $i$, and spot $i$'s own count appears in the lags of those
+neighbours. Each pair of neighbouring spots therefore enters the regression
+twice, once as a response and once inside a covariate, and the usual standard
+error ignores this. If there is no spatial structure at all, the variance of
+the statistic exceeds what the model assumes by a factor of about
+
+$$1 + \frac{\sum_{i \neq j} w_{ij} w_{ji}}{\sum_{i,j} w_{ij}^2},$$
+
+which is close to 2 when neighbours are mutual (if spot $j$ is within the
+radius of spot $i$, then $i$ is within the radius of $j$), as they are with a
+fixed radius. The standard deviation of the statistic is then about
+$\sqrt{2} \approx 1.41$ instead of 1.
+
+We can check this on the simulated data. Genes 2 to 50 have no spatial
+pattern, so their statistics should have a standard deviation of about 1.4:
+
+```{r null-sd}
+null_stat <- rd(res0)$spatial_statistic[-1]
+sd(null_stat)
+```
+
+In a larger simulation by the package author (3,000 independent negative
+binomial genes on this grid, design `~ 1`), the predicted factor for these
+weights was 1.99, the predicted standard deviation 1.41, and the observed
+standard deviation 1.45. At the usual 1.96 cutoff, 18% of null genes
+would be called significant instead of 5%.
+
+This distortion depends on the weights, not on the gene, so it is nearly the
+same for every gene and does not change the *order* of the genes. That is why
+`spatial_statistic` and `spatial_rank` are reported and p-values and
+significance categories are not. Use the rank to prioritise genes.
+
+## Getting a calibrated reference
+
+If you need calibrated inference, compare the statistics with a permutation
+null. Permuting the spots (columns) of the count matrix keeps each spot's
+library size but breaks any link between expression and location, so the
+statistics from permuted data show what to expect from no spatial signal. This
+recipe permutes all genes jointly and is only appropriate with `design = ~1`;
+with design terms the permutation would also break their association with the
+counts.
+
+```{r perm}
+perm_counts <- SummarizedExperiment::assay(se, "counts")[, sample(ncol(se))]
+colnames(perm_counts) <- colnames(se)
+perm <- se
+SummarizedExperiment::assay(perm, "counts") <- perm_counts
+res_perm <- spatialLagGLM(perm, design = ~1, radius = 2.5)
+
+perm_stat <- abs(rd(res_perm)$spatial_statistic)
+obs_stat <- abs(rd(res0)$spatial_statistic)
+sd(rd(res_perm)$spatial_statistic)
+## Fraction of permuted genes at least as extreme as Gene1:
+(1 + sum(perm_stat >= obs_stat[1])) / (1 + length(perm_stat))
+```
+
+With only 50 genes this null is coarse. On a real dataset, pool the statistics
+from several permutations, and treat the resulting fractions as empirical
+reference values, not as formal tests, unless you use many permutations.
 
 # Choosing the radius
 
@@ -215,16 +281,16 @@ diag(d) <- Inf
 median(apply(d, 1, min))
 ```
 
-It is worth checking that conclusions do not change much over a few
+It is worth checking that the ranking does not change much over a few
 radii:
 
 ```{r radius-sens}
-p_by_radius <- vapply(c(1.5, 2.5, 4), function(r) {
+rank_by_radius <- vapply(c(1.5, 2.5, 4), function(r) {
     out <- spatialLagGLM(se, design = ~1, radius = r)
-    rd(out)["Gene1", "p_value"]
+    rd(out)["Gene1", "spatial_rank"]
 }, numeric(1))
-names(p_by_radius) <- c(1.5, 2.5, 4)
-p_by_radius
+names(rank_by_radius) <- c(1.5, 2.5, 4)
+rank_by_radius
 ```
 
 # Example on real data
@@ -271,76 +337,30 @@ res_real <- spatialLagGLM(
 )
 tab <- as.data.frame(
     SummarizedExperiment::rowData(res_real)[, c(
-        "spatial_effect_size", "p_value", "adjusted_p_value"
+        "spatial_effect_size", "spatial_statistic", "spatial_rank"
     )]
 )
-head(tab[order(tab$p_value), ], 5)
+head(tab[order(tab$spatial_rank), ], 5)
 ```
 
 ```{r real-plot, eval = has_ste, fig.height = 4, fig.width = 5}
-top_gene <- rownames(tab)[which.min(tab$p_value)]
+top_gene <- rownames(tab)[which.min(tab$spatial_rank)]
 plotSpatialLag(res_real, top_gene, metric = "spatial_lag")
 ```
 
-# Checking calibration
-
-The quasi-Poisson p-values have not been shown to be calibrated for this
-test, so check them on your data. The mock data gives a first look: genes 2
-to 50 have no spatial pattern, so under a calibrated test about 5% of their
-p-values would fall below 0.05.
-
-```{r calib, fig.height = 3.5, fig.width = 5}
-null_p <- rd(res0)$p_value[-1]
-mean(null_p < 0.05)
-hist(null_p,
-    breaks = 20, main = "Genes 2-50 (no spatial pattern)",
-    xlab = "p-value"
-)
-```
-
-In a simulation by the package author (independent negative binomial genes on
-this grid, design `~ 1`, 40 replicates), about 18% of null p-values were below
-0.05. The p-values are therefore **anti-conservative** and a small p-value
-should not be read as 0.05-level evidence.
-
-A permutation null gives an empirical reference. Permuting the spots
-(columns) of the count matrix keeps each spot's library size but breaks any
-link between expression and location. Running the method on permuted data
-shows what p-values to expect from no spatial signal:
-
-```{r perm}
-perm_counts <- SummarizedExperiment::assay(se, "counts")[, sample(ncol(se))]
-colnames(perm_counts) <- colnames(se)
-perm <- se
-SummarizedExperiment::assay(perm, "counts") <- perm_counts
-res_perm <- spatialLagGLM(perm, design = ~1, radius = 2.5)
-perm_p <- rd(res_perm)$p_value
-obs_p <- rd(res0)$p_value
-
-mean(perm_p < 0.05)
-## Empirical p-value: how often a permuted gene is at least as extreme.
-emp_p <- vapply(
-    obs_p, function(p) {
-        (1 + sum(perm_p <= p)) / (1 + length(perm_p))
-    },
-    numeric(1)
-)
-emp_p["Gene1"]
-```
-
-With only 50 genes the permutation null is coarse. With a full dataset, pool
-several permutations and use the pooled p-values the same way.
-
 # Limitations
 
-* The p-values are exploratory and anti-conservative in simulation. Confirm
-  hits with an established SVG method and a permutation null.
+* No p-values are reported: the statistic is meant for ranking genes (see
+  [Why there are no p-values]).
 * The model is not a spatial autoregressive model; it regresses a gene on the
   lag of its own counts.
 * Effect sizes depend on expression level and are not comparable across genes.
 * The results depend on `radius`.
-* Counts are converted to a dense matrix. Datasets with many tens of
-  thousands of spots will need a lot of memory.
+* Memory: counts are converted to a dense matrix, and the C++ code builds a
+  dense $n \times n$ weight matrix for each sample, where $n$ is the number of
+  spots in that sample, using $O(n^2)$ time and memory. Only the combined
+  matrix across samples is stored sparsely. A single Visium slide is fine,
+  but samples with many tens of thousands of spots will need a lot of memory.
 
 # Session information
 
@@ -348,7 +368,7 @@ several permutations and use the pooled p-values the same way.
 sessionInfo()
 ```
 
-# References
+# References {#references}
 
 * Righelli D, et al. (2022). SpatialExperiment: infrastructure for spatially
   resolved transcriptomics data in R using Bioconductor. *Bioinformatics*.
